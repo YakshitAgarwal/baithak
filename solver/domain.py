@@ -12,6 +12,10 @@ Modelling decisions:
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # rules.py imports this module, so import it lazily at runtime
+    from rules import Rule
 
 ADULT, ELDER, CHILD = "adult", "elder", "child"
 
@@ -27,6 +31,11 @@ class Table:
     warmth: int  # 0 (cold) .. 10 (next to the heater)
     draught: bool = False  # near a door or window
     accessible: bool = False  # wide aisle, wheelchair friendly
+    # Venue geometry and labels, used by layouts and the floor plan (room is 100 x 60).
+    x: float = 0.0
+    y: float = 0.0
+    shape: str = "round"  # "round" | "long"
+    tags: tuple[str, ...] = ()  # e.g. near_stage, near_speakers, near_exit, stairs_free
 
 
 @dataclass(frozen=True)
@@ -88,6 +97,8 @@ class Event:
     separate: list[tuple[str, str]] = field(default_factory=list)
     # Groups of party ids that must share a table (optional).
     together: list[list[str]] = field(default_factory=list)
+    # Validated plain-English rules (see rules.py), applied by the solver, checked by verify.
+    rules: list["Rule"] = field(default_factory=list)
 
     def parties(self) -> dict[str, Party]:
         grouped: dict[str, list[Guest]] = {}
@@ -108,18 +119,27 @@ class Event:
             guests=[*self.guests, *new_guests],
             separate=list(self.separate),
             together=[list(g) for g in self.together],
+            rules=list(self.rules),
         )
+
+    def with_rules(self, new_rules: list["Rule"]) -> "Event":
+        """A copy of this event with extra rules."""
+        return Event(list(self.tables), list(self.guests), list(self.separate),
+                     [list(g) for g in self.together], [*self.rules, *new_rules])
 
     def to_dict(self) -> dict:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, d: dict) -> "Event":
+        from rules import Rule
+
         return cls(
-            tables=[Table(**t) for t in d["tables"]],
+            tables=[Table(**{**t, "tags": tuple(t.get("tags", ()))}) for t in d["tables"]],
             guests=[Guest(**g) for g in d["guests"]],
             separate=[(a, b) for a, b in d.get("separate", [])],
             together=[list(g) for g in d.get("together", [])],
+            rules=[Rule.from_dict(r) for r in d.get("rules", [])],
         )
 
 

@@ -55,9 +55,11 @@ def _party_sizes(rng: random.Random, n_guests: int) -> list[int]:
 
 def generate_event(seed: int = 0, n_guests: int = 400, n_elders: int = 30,
                    n_children: int = 45, n_wheelchair: int = 12,
-                   extra_feuds: int = 2) -> Event:
+                   extra_feuds: int = 2, tables: list[Table] | None = None) -> Event:
+    """A seeded wedding. Pass ``tables`` (e.g. from ``layouts.build_layout``) to use a venue."""
     rng = random.Random(seed)
-    tables = make_tables(rng)
+    if tables is None:
+        tables = make_tables(rng)
 
     sizes = _party_sizes(rng, n_guests)
     party_ids = [f"P{i + 1:03d}" for i in range(len(sizes))]

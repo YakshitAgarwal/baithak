@@ -9,6 +9,7 @@ from __future__ import annotations
 from statistics import mean
 
 from domain import Event, Plan
+from rules import check_rule
 
 
 def verify(event: Event, plan: Plan) -> list[str]:
@@ -51,6 +52,11 @@ def verify(event: Event, plan: Plan) -> list[str]:
     for group in event.together:
         if len({plan[p] for p in group}) > 1:
             problems.append(f"Parties {group} must sit together but are split.")
+
+    for r in event.rules:
+        if r.hard and not check_rule(event, plan, r):
+            said = f' (you said: "{r.source}")' if r.source else ""
+            problems.append(f"Rule {r.kind} is broken{said}.")
 
     return problems
 
