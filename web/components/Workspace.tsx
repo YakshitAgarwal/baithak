@@ -6,6 +6,8 @@ import { GuestStep } from "./GuestStep";
 import { PlanStep } from "./PlanStep";
 import { RulesStep } from "./RulesStep";
 import { VenueStep } from "./VenueStep";
+import Link from "next/link";
+import { Diya } from "./Diya";
 import { Note } from "./ui";
 
 export function Workspace() {
@@ -39,13 +41,13 @@ export function Workspace() {
   return (
     <div className="mx-auto max-w-[1500px] px-4 pb-20 pt-6 sm:px-8">
       <header className="flex flex-wrap items-center justify-between gap-4 pb-5">
-        <div className="flex items-center gap-3">
+        <Link href="/" className="flex items-center gap-3" aria-label="Baithak home">
           <Diya />
           <div>
             <h1 className="text-3xl leading-none text-ink">Baithak</h1>
             <p className="mt-1 text-sm text-muted">Everyone in the right seat, even the family that RSVPs last.</p>
           </div>
-        </div>
+        </Link>
         <nav aria-label="Steps">
           <ol className="flex gap-1 rounded-full border border-line bg-card/80 p-1 shadow-sm">
             {STEPS.map((name, i) => (
@@ -87,17 +89,5 @@ export function Workspace() {
         </div>
       )}
     </div>
-  );
-}
-
-function Diya() {
-  return (
-    <svg viewBox="0 0 48 48" className="h-11 w-11" aria-hidden>
-      <circle cx="24" cy="24" r="22" fill="#F6DDE3" />
-      <path d="M24 8c4 5 6 8 6 12a6 6 0 0 1-12 0c0-2 1-4 3-6 0 2 1 3 2 3-1-4 0-6 1-9z" fill="#E8A33D" />
-      <path d="M24 14c2 3 3 4.500 3 6.500a3 3 0 0 1-6 0c0-1.200.600-2.200 1.500-3 0 1 .500 1.500 1 1.500-.500-2 0-3.500.500-5z" fill="#F7D774" />
-      <path d="M10 28h28c0 7-6 11-14 11s-14-4-14-11z" fill="#A12D52" />
-      <path d="M13 31h22" stroke="#E8A33D" strokeWidth="1.500" strokeLinecap="round" />
-    </svg>
   );
 }
