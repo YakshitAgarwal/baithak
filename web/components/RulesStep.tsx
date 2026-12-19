@@ -23,12 +23,12 @@ export function RulesStep({ s }: { s: Studio }) {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="font-display text-xl font-semibold">Say what matters, in your own words</h2>
-        <p className="mt-1 text-sm text-muted">Each sentence becomes a rule you can check before anything is seated. The solver follows the rules; the wording only tells it which ones.</p>
+        <h2 className="text-2xl">What matters to your family?</h2>
+        <p className="mt-1 text-sm text-muted">Write it the way you would say it. Each sentence turns into a rule you can read back and remove before anyone is seated.</p>
       </div>
 
-      <section className="rounded-lg border border-line bg-card p-4 text-sm">
-        <h3 className="font-medium">Always on</h3>
+      <section className="rounded-2xl border border-line bg-card p-4 text-sm">
+        <h3 className="font-medium">We always look after these</h3>
         <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted">
           <li>Elders and wheelchair users never sit at a draughty table.</li>
           <li>Wheelchair users only sit at step-free tables, with room for the chair.</li>
@@ -71,7 +71,7 @@ export function RulesStep({ s }: { s: Studio }) {
           <h3 className="mb-2 text-sm font-medium">What the solver will follow {s.engine && <span className="font-normal text-muted">(read by {s.engine === "bedrock" ? "Amazon Bedrock" : "the built-in reader"})</span>}</h3>
           <ul className="space-y-2">
             {s.rules.map((r, i) => (
-              <li key={i} className="flex items-start justify-between gap-3 rounded-md border border-line bg-card px-3 py-2 text-sm">
+              <li key={i} className="flex items-start justify-between gap-3 rounded-xl border border-line bg-card px-4 py-2.5 text-sm">
                 <div>
                   <p className="font-medium">{KIND_TEXT[r.kind] ?? r.kind}{r.hard ? "" : " (if possible)"}</p>
                   <p className="text-muted">“{r.source}”</p>
@@ -85,7 +85,7 @@ export function RulesStep({ s }: { s: Studio }) {
 
       <div className="flex justify-between">
         <Button variant="ghost" onClick={() => s.setStep(1)}>Back</Button>
-        <Button onClick={s.seat} disabled={!s.guests.length || !!s.busy}>Seat the guests</Button>
+        <Button onClick={s.seat} disabled={!s.guests.length || !!s.busy}>Seat my guests</Button>
       </div>
     </div>
   );

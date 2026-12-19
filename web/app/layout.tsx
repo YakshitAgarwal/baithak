@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, Figtree } from "next/font/google";
+import { Figtree, Young_Serif } from "next/font/google";
 import "./globals.css";
 
-const head = Bricolage_Grotesque({ variable: "--font-head", subsets: ["latin"] });
+const head = Young_Serif({ variable: "--font-head", subsets: ["latin"], weight: "400" });
 const body = Figtree({ variable: "--font-body", subsets: ["latin"] });
 
 export const metadata: Metadata = {
