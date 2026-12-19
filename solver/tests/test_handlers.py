@@ -144,3 +144,27 @@ def test_parse_edit_mode_and_input_limits(event, monkeypatch):
     monkeypatch.delenv("BEDROCK_MODEL_ID")
     with pytest.raises(BadInput):
         parse_rules.handler({"event": event.to_dict(), "text": "hi"}, client=fake)
+
+
+def test_offline_parser_reads_the_demo_sentences(event, monkeypatch):
+    monkeypatch.delenv("BEDROCK_MODEL_ID", raising=False)
+    names = [g.name for g in event.guests]
+    uncles = [n for n in names if n.startswith("Uncle")]
+    text = f"{uncles[0]} and {uncles[1]} must be apart. Keep {uncles[0]} away from the exit."
+    out = parse_rules.handler({"event": event.to_dict(), "text": text})
+    assert out["engine"] == "offline" and out["issues"] == []
+    assert [r["kind"] for r in out["rules"]] == ["separate", "avoid_tag"]
+    ed = parse_rules.handler({"event": event.to_dict(), "mode": "edit",
+                              "text": "swap tables 3 and 7. then move Uncle Raj to table 5"})
+    assert ed["ops"][0] == {"op": "swap", "tables": ["T03", "T07"], "source": "swap tables 3 and 7"}
+    assert ed["ops"][1]["table"] == "T05"
+
+
+def test_layout_and_sample_handlers():
+    from handlers import layouts, sample
+    assert len(layouts.handler({})["layouts"]) == 7
+    assert layouts.handler({"id": "u_shape"})["layout"]["features"]
+    s = sample.handler({"layout": "stage_front"})
+    assert len(s["event"]["guests"]) == 400
+    with pytest.raises(BadInput):
+        layouts.handler({"id": "nope"})

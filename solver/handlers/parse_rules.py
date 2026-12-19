@@ -9,12 +9,15 @@ the user's wording ("Nani", "the Sharmas") and this module resolves names locall
 guest names are not sent to Bedrock. The LLM output is untrusted: ``validate_rules``
 rejects anything unknown, ambiguous or unsafe, and the solver and verifier decide the rest.
 
-Env: BEDROCK_MODEL_ID (required), AWS_REGION as usual.
+Env: BEDROCK_MODEL_ID, AWS_REGION as usual. With no BEDROCK_MODEL_ID a small keyword parser
+handles the common phrasings, so the demo never depends on the network; the output
+carries "engine": "bedrock" or "offline" so the UI can say which one read the text.
 """
 
 from __future__ import annotations
 
 import os
+import re
 
 from handlers._common import BadInput, load_event, need
 from rules import KINDS, known_tags, validate_rules
@@ -92,6 +95,74 @@ def _call(system: str, text: str, tool: dict, client=None) -> dict:
     raise BadInput("The model did not return structured output.")
 
 
+# ---- offline keyword parser (fallback; same output shape as the model) -----------------
+
+TAG_WORDS = {"speaker": "near_speakers", "speakers": "near_speakers", "dj": "near_speakers",
+             "stage": "near_stage", "exit": "near_exit", "door": "near_exit",
+             "heater": "near_heater", "dance floor": "near_dancefloor", "dancefloor": "near_dancefloor"}
+_TAG_ALT = "|".join(sorted(TAG_WORDS, key=len, reverse=True))
+
+
+def _ref(name: str) -> str:
+    """'the Sharmas' -> 'family:Sharma'; anything else is left for name matching."""
+    name = re.sub(r"^(?:the|my|our)\s+", "", name.strip(), flags=re.I).strip(" ,'\"")
+    if re.fullmatch(r"[A-Z][a-z]+s", name) and not name.lower().startswith(("uncle", "aunt")):
+        return "family:" + name[:-1]
+    return re.sub(r"\s+family$", "", name, flags=re.I)
+
+
+def _offline_rules(text: str) -> list[dict]:
+    out = []
+    for sent in filter(None, (s.strip() for s in re.split(r"[.;\n]+", text))):
+        m = re.search(r"(.+?)\s+(?:and|&)\s+(.+?)\s+(?:must be |should be |to be |stay |sit |seat )?"
+                      r"(?:apart|separate|separated|at different tables)", sent, re.I)
+        if m:
+            who = re.sub(r"^(?:keep|seat|put)\s+", "", m.group(1), flags=re.I)
+            out.append({"kind": "separate", "who": [_ref(who)], "other": [_ref(m.group(2))],
+                        "hard": True, "source": sent})
+            continue
+        m = re.search(r"(.+?)\s+(?:wants? to |should |must )?sit\s+(?:together )?with\s+(.+)", sent, re.I)
+        if m:
+            out.append({"kind": "together", "who": [_ref(m.group(1)), _ref(m.group(2))],
+                        "hard": not re.search(r"want|prefer|like", sent, re.I), "source": sent})
+            continue
+        m = re.search(r"(.+?)\s+(?:can(?:'|no)?t|cannot|unable to|struggles? to)\s+(?:climb|use|do|manage)\s+(?:the\s+)?stairs", sent, re.I)
+        if m:
+            out.append({"kind": "require_tag", "who": [_ref(m.group(1))], "tag": "stairs_free",
+                        "hard": True, "source": sent})
+            continue
+        m = re.search(rf"(?:keep|seat|put)\s+(.+?)\s+(?:away from|far from|off)\s+(?:the\s+)?({_TAG_ALT})", sent, re.I)
+        if m:
+            out.append({"kind": "avoid_tag", "who": [_ref(m.group(1))], "tag": TAG_WORDS[m.group(2).lower()],
+                        "hard": True, "source": sent})
+            continue
+        m = re.search(rf"(?:seat|put|keep)\s+(.+?)\s+(?:near|close to|next to|by)\s+(?:the\s+)?({_TAG_ALT})", sent, re.I)
+        if m:
+            out.append({"kind": "require_tag", "who": [_ref(m.group(1))], "tag": TAG_WORDS[m.group(2).lower()],
+                        "hard": not re.search(r"prefer|like|would", sent, re.I), "source": sent})
+    return out
+
+
+def _offline_edits(text: str) -> list[dict]:
+    ops = []
+    for sent in filter(None, (s.strip() for s in re.split(r"[.;\n]+|\bthen\b", text, flags=re.I))):
+        m = re.search(r"swap\s+(?:tables?\s+)?(\d+)\s+(?:and|with|&)\s+(?:table\s+)?(\d+)", sent, re.I)
+        if m:
+            ops.append({"op": "swap", "tables": [f"T{int(m.group(1)):02d}", f"T{int(m.group(2)):02d}"],
+                        "source": sent})
+            continue
+        m = re.search(r"(?:move|put|seat)\s+(.+?)\s+(?:to|at|on)\s+table\s+(\d+)", sent, re.I)
+        if m:
+            ops.append({"op": "move", "who": _ref(m.group(1)), "table": f"T{int(m.group(2)):02d}",
+                        "source": sent})
+            continue
+        m = re.search(rf"(?:move|put|seat)\s+(.+?)\s+(?:nearer|closer|near|next)(?:\s+to)?\s+(?:the\s+)?({_TAG_ALT})", sent, re.I)
+        if m:
+            ops.append({"op": "move", "who": _ref(m.group(1)), "near": TAG_WORDS[m.group(2).lower()],
+                        "source": sent})
+    return ops
+
+
 def handler(payload: dict, context=None, client=None) -> dict:
     event = load_event(payload)
     text = str(need(payload, "text")).strip()
@@ -100,12 +171,18 @@ def handler(payload: dict, context=None, client=None) -> dict:
     mode = payload.get("mode", "rules")
     if mode not in ("rules", "edit"):
         raise BadInput("mode must be 'rules' or 'edit'.")
+    if not os.environ.get("BEDROCK_MODEL_ID") and client is None:
+        if mode == "edit":
+            return {"ops": _offline_edits(text), "engine": "offline"}
+        res = validate_rules(event, _offline_rules(text))
+        return {"rules": [r.to_dict() for r in res.rules],
+                "issues": [i.to_dict() for i in res.issues], "engine": "offline"}
     system = SYSTEM.format(tags=", ".join(sorted(known_tags(event))) or "(none)",
                            ids=", ".join(t.id for t in event.tables[:3]))
     if mode == "edit":
         ops = _call(system, text, EDIT_TOOL, client).get("ops", [])
-        return {"ops": [o for o in ops if isinstance(o, dict)]}
+        return {"ops": [o for o in ops if isinstance(o, dict)], "engine": "bedrock"}
     raw = _call(system, text, RULES_TOOL, client).get("rules", [])
     result = validate_rules(event, [r for r in raw if isinstance(r, dict)])
     return {"rules": [r.to_dict() for r in result.rules],
-            "issues": [i.to_dict() for i in result.issues]}
+            "issues": [i.to_dict() for i in result.issues], "engine": "bedrock"}
