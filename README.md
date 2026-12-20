@@ -23,3 +23,13 @@ Click "Use the sample wedding" on the Guests step for a 400-guest demo list.
 Build `solver/Dockerfile`, push to ECR, create one Lambda per handler (image command override, see the Dockerfile
 header), and set `LAMBDA_PREFIX` plus an IAM role allowing `lambda:InvokeFunction` on the Amplify compute role.
 Set `BEDROCK_MODEL_ID` on `parse_rules` to read rules with Bedrock; without it a built-in keyword reader is used.
+
+### Settings the web app reads
+| Variable | Meaning |
+|---|---|
+| `SOLVER_URL` | Set it to use the local Python dev server. Leave it out on AWS. |
+| `LAMBDA_PREFIX` | Prefix of the Lambda names, default `baithak-`. |
+| `SFN_ARN_PREFIX` | State machine ARN up to the name, e.g. `arn:aws:states:ap-southeast-2:<account>:stateMachine:baithak-`. Seating, late RSVPs and the robustness score run as state machines `plan`, `late-rsvp` and `robustness` when this is used. |
+| `USE_STEP_FUNCTIONS` | `0` makes the app call the Lambdas directly even on AWS. |
+
+The compute role needs `lambda:InvokeFunction` on `baithak-*` and `states:StartExecution` plus `states:DescribeExecution` on the three machines.

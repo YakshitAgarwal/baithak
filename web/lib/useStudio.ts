@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { applyFix, families, makeEvent } from "./event";
 import { buildGuests, detectMapping, readSheet, type Mapping, type Sheet } from "./guests";
@@ -37,6 +37,9 @@ export function useStudio() {
   const [fixes, setFixes] = useState<FixOut | null>(null);
   const [robust, setRobust] = useState<{ before?: Robust; after?: Robust; current?: Robust }>({});
 
+  // One id per browser session, made on first use (not during render) so saved plans group together.
+  const idRef = useRef<string | null>(null);
+  const eventId = () => (idRef.current ??= crypto.randomUUID());
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -121,23 +124,26 @@ export function useStudio() {
   const record = (label: string, plan: Plan, ev: SeatEvent, moved = 0) =>
     setVersions((v) => [...v, { label, plan, event: ev, moved }]);
 
-  const explainFailure = async (ev: SeatEvent, out: SolveOut) => {
-    setSolveInfo(out);
-    setFixes(await api<FixOut>("suggest_fixes", { event: ev, k: 3 }));
+  type SeatOut = {
+    status: "seated" | "no_plan"; assignment?: Plan; verify?: VerifyOut; reasons?: string[]; fixes?: Fix[];
+  };
+  const noPlan = (out: SeatOut) => {
+    setSolveInfo(null);
+    setFixes({ feasible: false, reasons: out.reasons ?? [], fixes: out.fixes ?? [] });
   };
 
   const seat = async () => {
     await run("Seating the guests", async () => {
       setFixes(null);
-      const out = await api<SolveOut>("solve", { event, time_limit: 20 });
-      if (out.status === "infeasible" || out.status === "timeout") {
-        await explainFailure(event, out);
+      const out = await api<SeatOut>("seat", { event_id: eventId(), event });
+      if (out.status !== "seated" || !out.assignment || !out.verify) {
+        noPlan(out);
         setStep(3);
         return;
       }
-      setSolveInfo(out);
+      setSolveInfo(null);
       record("First plan", out.assignment, event);
-      setVerify(await api<VerifyOut>("verify", { event, plan: out.assignment }));
+      setVerify(out.verify);
       setRobust({});
       setStep(3);
     });
@@ -147,14 +153,14 @@ export function useStudio() {
     await run("Applying the fix", async () => {
       const ev = applyFix(event, fix);
       setTables(ev.tables);
-      const out = await api<SolveOut>("solve", { event: ev, time_limit: 20 });
-      if (!out.assignment || out.status === "infeasible") {
-        await explainFailure(ev, out);
+      const out = await api<SeatOut>("seat", { event_id: eventId(), event: ev });
+      if (out.status !== "seated" || !out.assignment || !out.verify) {
+        noPlan(out);
         return;
       }
-      setFixes(null); setSolveInfo(out);
+      setFixes(null); setSolveInfo(null);
       record(`Applied: ${fix.text}`, out.assignment, ev);
-      setVerify(await api<VerifyOut>("verify", { event: ev, plan: out.assignment }));
+      setVerify(out.verify);
     });
   };
 
@@ -196,21 +202,18 @@ export function useStudio() {
         ...Array.from({ length: chairs }, (_, i) => mk(adults + elders + i, "adult", true)),
       ];
       if (!added.length) throw new Error("Add at least one guest.");
-      const tried: string[] = [];
-      for (const tier of ["pin_all", "pin_vulnerable", "free_all"]) {
-        tried.push(tier);
-        const out = await api<SolveOut & { event: SeatEvent }>("solve", {
-          event: current.event, previous: current.plan, new_guests: added, tier, time_limit: 15,
-        });
-        if (out.status === "optimal" || out.status === "feasible") {
-          await adopt(`${family || "Late"} family RSVPs (${added.length})`, out.event, out.assignment, out.moved_guests);
-          setFixes(null); setSolveInfo(out); setRobust((r) => ({ before: r.before, after: r.after }));
-          return { tier, moved: out.moved_guests, size: added.length };
-        }
+      const out = await api<{
+        status: "seated" | "no_plan"; tier?: string; moved_guests?: number; assignment?: Plan; event?: SeatEvent;
+        reasons?: string[]; fixes?: Fix[];
+      }>("late", { event_id: eventId(), event: current.event, plan: current.plan, new_guests: added });
+      if (out.status === "seated" && out.assignment && out.event) {
+        const moved = out.moved_guests ?? 0;
+        await adopt(`${family || "Late"} family RSVPs (${added.length})`, out.event, out.assignment, moved);
+        setFixes(null); setSolveInfo(null); setRobust((r) => ({ before: r.before, after: r.after }));
+        return { tier: out.tier ?? "pin_all", moved, size: added.length };
       }
       const ev = current.event.guests ? { ...current.event, guests: [...current.event.guests, ...added] } : current.event;
-      const out = await api<SolveOut>("solve", { event: ev, time_limit: 5 });
-      await explainFailure(ev, out);
+      noPlan({ status: "no_plan", reasons: out.reasons, fixes: out.fixes });
       setTables(ev.tables); setGuests(ev.guests);
       return { tier: "none", moved: 0, size: added.length };
     });
@@ -219,7 +222,7 @@ export function useStudio() {
   const checkRobustness = async () => {
     await run("Simulating 50 late RSVPs", async () => {
       if (!current) return;
-      const r = await api<Robust>("robustness", { event: current.event, plan: current.plan, batches: 5, k: 10 });
+      const r = await api<Robust>("robustness", { event_id: eventId(), event: current.event, plan: current.plan, batches: 5, k: 10 });
       setRobust((x) => ({ ...x, current: r, before: x.before ?? r }));
     });
   };
@@ -229,14 +232,15 @@ export function useStudio() {
       if (!current) return;
       let before = robust.before;
       if (!before) {
-        before = await api<Robust>("robustness", { event: current.event, plan: current.plan, batches: 5, k: 10 });
+        before = await api<Robust>("robustness", { event_id: eventId(), event: current.event, plan: current.plan, batches: 5, k: 10 });
       }
-      const out = await api<SolveOut>("solve", { event: current.event, robust: true });
-      if (out.status === "infeasible" || out.status === "timeout") throw new Error(out.reasons[0] ?? "No plan found.");
-      const moved = Object.entries(out.assignment).filter(([p, t]) => current.plan[p] !== t).length;
-      record("RSVP-proof plan", out.assignment, current.event, moved);
-      setVerify(await api<VerifyOut>("verify", { event: current.event, plan: out.assignment }));
-      const after = await api<Robust>("robustness", { event: current.event, plan: out.assignment, batches: 5, k: 10 });
+      const out = await api<SeatOut>("seat", { event_id: eventId(), event: current.event, robust: true });
+      if (out.status !== "seated" || !out.assignment || !out.verify) throw new Error(out.reasons?.[0] ?? "No plan found.");
+      const plan = out.assignment;
+      const moved = Object.entries(plan).filter(([p, t]) => current.plan[p] !== t).length;
+      record("RSVP-proof plan", plan, current.event, moved);
+      setVerify(out.verify);
+      const after = await api<Robust>("robustness", { event_id: eventId(), event: current.event, plan, batches: 5, k: 10 });
       setRobust({ before, after, current: after });
     });
   };
