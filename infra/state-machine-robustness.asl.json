@@ -1,0 +1,205 @@
+{
+  "Comment": "Score a plan against simulated late RSVPs. Input {event_id, event, plan, seeds?}. One batch per seed.",
+  "StartAt": "HasSeeds",
+  "States": {
+    "HasSeeds": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.seeds",
+          "IsPresent": true,
+          "Next": "Simulate"
+        }
+      ],
+      "Default": "DefaultSeeds"
+    },
+    "DefaultSeeds": {
+      "Type": "Pass",
+      "Result": [
+        1000,
+        1001,
+        1002,
+        1003,
+        1004
+      ],
+      "ResultPath": "$.seeds",
+      "Next": "Simulate"
+    },
+    "Simulate": {
+      "Type": "Map",
+      "ItemsPath": "$.seeds",
+      "MaxConcurrency": 10,
+      "ResultPath": "$.batches",
+      "ItemSelector": {
+        "event.$": "$.event",
+        "plan.$": "$.plan",
+        "k": 10,
+        "time_limit": 3,
+        "seed.$": "$$.Map.Item.Value"
+      },
+      "ItemProcessor": {
+        "ProcessorConfig": {
+          "Mode": "INLINE"
+        },
+        "StartAt": "SimulateBatch",
+        "States": {
+          "SimulateBatch": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Parameters": {
+              "FunctionName": "baithak-simulate",
+              "Payload.$": "$"
+            },
+            "OutputPath": "$.Payload",
+            "TimeoutSeconds": 60,
+            "Retry": [
+              {
+                "ErrorEquals": [
+                  "Lambda.ServiceException",
+                  "Lambda.AWSLambdaException",
+                  "Lambda.SdkClientException",
+                  "Lambda.TooManyRequestsException"
+                ],
+                "IntervalSeconds": 2,
+                "MaxAttempts": 3,
+                "BackoffRate": 2.0
+              }
+            ],
+            "End": true
+          }
+        }
+      },
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "BadInput"
+          ],
+          "ResultPath": "$.error",
+          "Next": "InvalidInput"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "SolverFailed"
+        }
+      ],
+      "Next": "Aggregate"
+    },
+    "Aggregate": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "baithak-aggregate",
+        "Payload": {
+          "batches.$": "$.batches"
+        }
+      },
+      "ResultSelector": {
+        "out.$": "$.Payload"
+      },
+      "TimeoutSeconds": 15,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "BadInput"
+          ],
+          "ResultPath": "$.error",
+          "Next": "InvalidInput"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "SolverFailed"
+        }
+      ],
+      "ResultPath": "$.score",
+      "Next": "SaveScore"
+    },
+    "SaveScore": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "baithak-persist",
+        "Payload": {
+          "event_id.$": "$.event_id",
+          "kind": "ROBUSTNESS",
+          "data": {
+            "score.$": "$.score.out"
+          }
+        }
+      },
+      "ResultSelector": {
+        "out.$": "$.Payload"
+      },
+      "TimeoutSeconds": 15,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "BadInput"
+          ],
+          "ResultPath": "$.error",
+          "Next": "InvalidInput"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "SolverFailed"
+        }
+      ],
+      "ResultPath": "$.saved",
+      "Next": "ScoreOutput"
+    },
+    "ScoreOutput": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "scored",
+        "scenarios.$": "$.score.out.scenarios",
+        "absorbed.$": "$.score.out.absorbed",
+        "rate.$": "$.score.out.rate"
+      },
+      "End": true
+    },
+    "InvalidInput": {
+      "Type": "Fail",
+      "Error": "InvalidInput",
+      "Cause": "The event, plan or guests sent to the state machine are not valid. See $.error."
+    },
+    "SolverFailed": {
+      "Type": "Fail",
+      "Error": "SolverFailed",
+      "Cause": "A step failed after retries. See the execution history."
+    }
+  }
+}

@@ -1,0 +1,401 @@
+{
+  "Comment": "A family replied late. Input {event_id, event, plan, new_guests}. Moves as few people as possible.",
+  "StartAt": "TryPinAll",
+  "States": {
+    "TryPinAll": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "baithak-solve",
+        "Payload": {
+          "event.$": "$.event",
+          "previous.$": "$.plan",
+          "new_guests.$": "$.new_guests",
+          "tier": "pin_all",
+          "time_limit": 15
+        }
+      },
+      "ResultSelector": {
+        "out.$": "$.Payload"
+      },
+      "TimeoutSeconds": 60,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "BadInput"
+          ],
+          "ResultPath": "$.error",
+          "Next": "InvalidInput"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "SolverFailed"
+        }
+      ],
+      "ResultPath": "$.attempt",
+      "Next": "Afterpin_all"
+    },
+    "Afterpin_all": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Or": [
+            {
+              "Variable": "$.attempt.out.status",
+              "StringEquals": "optimal"
+            },
+            {
+              "Variable": "$.attempt.out.status",
+              "StringEquals": "feasible"
+            }
+          ],
+          "Next": "Verify"
+        }
+      ],
+      "Default": "TryPinVulnerable"
+    },
+    "TryPinVulnerable": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "baithak-solve",
+        "Payload": {
+          "event.$": "$.event",
+          "previous.$": "$.plan",
+          "new_guests.$": "$.new_guests",
+          "tier": "pin_vulnerable",
+          "time_limit": 15
+        }
+      },
+      "ResultSelector": {
+        "out.$": "$.Payload"
+      },
+      "TimeoutSeconds": 60,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "BadInput"
+          ],
+          "ResultPath": "$.error",
+          "Next": "InvalidInput"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "SolverFailed"
+        }
+      ],
+      "ResultPath": "$.attempt",
+      "Next": "Afterpin_vulnerable"
+    },
+    "Afterpin_vulnerable": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Or": [
+            {
+              "Variable": "$.attempt.out.status",
+              "StringEquals": "optimal"
+            },
+            {
+              "Variable": "$.attempt.out.status",
+              "StringEquals": "feasible"
+            }
+          ],
+          "Next": "Verify"
+        }
+      ],
+      "Default": "TryFreeAll"
+    },
+    "TryFreeAll": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "baithak-solve",
+        "Payload": {
+          "event.$": "$.event",
+          "previous.$": "$.plan",
+          "new_guests.$": "$.new_guests",
+          "tier": "free_all",
+          "time_limit": 15
+        }
+      },
+      "ResultSelector": {
+        "out.$": "$.Payload"
+      },
+      "TimeoutSeconds": 60,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "BadInput"
+          ],
+          "ResultPath": "$.error",
+          "Next": "InvalidInput"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "SolverFailed"
+        }
+      ],
+      "ResultPath": "$.attempt",
+      "Next": "Afterfree_all"
+    },
+    "Afterfree_all": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Or": [
+            {
+              "Variable": "$.attempt.out.status",
+              "StringEquals": "optimal"
+            },
+            {
+              "Variable": "$.attempt.out.status",
+              "StringEquals": "feasible"
+            }
+          ],
+          "Next": "Verify"
+        }
+      ],
+      "Default": "SuggestFixes"
+    },
+    "Verify": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "baithak-verify",
+        "Payload": {
+          "event.$": "$.attempt.out.event",
+          "plan.$": "$.attempt.out.assignment"
+        }
+      },
+      "ResultSelector": {
+        "out.$": "$.Payload"
+      },
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "BadInput"
+          ],
+          "ResultPath": "$.error",
+          "Next": "InvalidInput"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "SolverFailed"
+        }
+      ],
+      "ResultPath": "$.verify",
+      "Next": "IsValid"
+    },
+    "IsValid": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.verify.out.ok",
+          "BooleanEquals": true,
+          "Next": "SavePlan"
+        }
+      ],
+      "Default": "VerifyFailed"
+    },
+    "SavePlan": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "baithak-persist",
+        "Payload": {
+          "event_id.$": "$.event_id",
+          "kind": "PLAN",
+          "data": {
+            "event.$": "$.attempt.out.event",
+            "assignment.$": "$.attempt.out.assignment",
+            "moved_guests.$": "$.attempt.out.moved_guests",
+            "tier.$": "$.attempt.out.tier"
+          }
+        }
+      },
+      "ResultSelector": {
+        "out.$": "$.Payload"
+      },
+      "TimeoutSeconds": 15,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "BadInput"
+          ],
+          "ResultPath": "$.error",
+          "Next": "InvalidInput"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "SolverFailed"
+        }
+      ],
+      "ResultPath": "$.saved",
+      "Next": "SeatedOutput"
+    },
+    "SeatedOutput": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "seated",
+        "tier.$": "$.attempt.out.tier",
+        "moved_guests.$": "$.attempt.out.moved_guests",
+        "assignment.$": "$.attempt.out.assignment",
+        "event.$": "$.attempt.out.event",
+        "saved.$": "$.saved.out"
+      },
+      "End": true
+    },
+    "SuggestFixes": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "baithak-suggest_fixes",
+        "Payload": {
+          "event.$": "$.attempt.out.event",
+          "k": 3
+        }
+      },
+      "ResultSelector": {
+        "out.$": "$.Payload"
+      },
+      "TimeoutSeconds": 60,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "BadInput"
+          ],
+          "ResultPath": "$.error",
+          "Next": "InvalidInput"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "SolverFailed"
+        }
+      ],
+      "ResultPath": "$.fixes",
+      "Next": "NoPlanOutput"
+    },
+    "NoPlanOutput": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "no_plan",
+        "reasons.$": "$.attempt.out.reasons",
+        "fixes.$": "$.fixes.out.fixes"
+      },
+      "End": true
+    },
+    "VerifyFailed": {
+      "Type": "Fail",
+      "Error": "PlanFailedVerification",
+      "Cause": "The re-plan was rejected by the independent checker. See $.verify."
+    },
+    "InvalidInput": {
+      "Type": "Fail",
+      "Error": "InvalidInput",
+      "Cause": "The event, plan or guests sent to the state machine are not valid. See $.error."
+    },
+    "SolverFailed": {
+      "Type": "Fail",
+      "Error": "SolverFailed",
+      "Cause": "A step failed after retries. See the execution history."
+    }
+  }
+}

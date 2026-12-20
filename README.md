@@ -11,10 +11,11 @@
 Click "Use the sample wedding" on the Guests step for a 400-guest demo list.
 
 ## Tests
-    cd solver && source .venv/bin/activate && pytest        # ~80 s, 74 tests
+    cd solver && source .venv/bin/activate && pytest        # ~90 s, 90 tests
 
 ## Layout
 - `solver/`: CP-SAT model, verifier, rules, edits, robustness simulator, Lambda `handlers/`, `Dockerfile`
+- `infra/`: the three Step Functions state machines (plan, late RSVP, robustness), their generator and a local runner. See `infra/README.md`.
 - `web/`: Next.js app. `lib/backend.ts` is the only file that talks to the solver
   (local dev server when `SOLVER_URL` is set, otherwise Lambda functions named `${LAMBDA_PREFIX}<name>`).
 
